@@ -22,14 +22,14 @@ interface ProviderInfo {
   email?: string | null;
   avatarUrl?: string | null;
   isVerified?: boolean;
-  rating?: number;
+  rating?: number | null;
   experiences?: ProviderExperienceItem[];
 }
 
 interface OfferItem {
   id: string;
   priceOffered: number;
-  comment: string;
+  comment: string | null;
   status: string;
   createdAt?: string;
   provider?: ProviderInfo;

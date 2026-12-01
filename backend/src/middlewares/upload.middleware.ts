@@ -76,5 +76,11 @@ export const uploadPublicImages = (field: string, max: number) =>
 export const uploadPrivateDocument = (field: string) =>
   withErrorHandling(privateDocuments.single(field), 'imágenes JPG, PNG, WEBP o PDF');
 
+/** Borra un archivo subido cuando la petición que lo traía no llega a completarse. */
+export const discardUpload = async (file: Express.Multer.File | undefined): Promise<void> => {
+  if (!file) return;
+  await fs.promises.unlink(file.path).catch(() => undefined);
+};
+
 /** URL pública de un archivo guardado en PUBLIC_UPLOADS_DIR. */
 export const publicUploadUrl = (apiUrl: string, filename: string) => `${apiUrl}/uploads/${filename}`;

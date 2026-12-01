@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import WindowQuoteModal from '../components/WindowQuoteModal';
 import ListoLogo from '../components/ui/ListoLogo';
+import type { PublicView } from '../app/views';
 
 interface HomePublicProps {
-  setView: (view: 'home-public' | 'login' | 'register' | 'create-request' | 'dashboard-provider' | 'window-quotes-admin') => void;
+  setView: (view: PublicView) => void;
 }
 
 export default function HomePublic({ setView }: HomePublicProps) {

@@ -4,7 +4,8 @@ import ExcelJS from 'exceljs';
 
 import { prisma } from '../lib/prisma';
 import { env } from '../config/env';
-import { publicUploadUrl } from '../middlewares/upload.middleware';
+import { discardUpload, publicUploadUrl } from '../middlewares/upload.middleware';
+import { normalizeDimensions } from '../lib/quoteDimensions';
 import { WindowQuoteStatus } from '../types/enums';
 
 export const createWindowQuote = async (req: Request, res: Response): Promise<void> => {
@@ -13,7 +14,15 @@ export const createWindowQuote = async (req: Request, res: Response): Promise<vo
     const imageUrl = req.file ? publicUploadUrl(env.API_URL, req.file.filename) : null;
 
     if (!fullName || !email || !phone || !serviceCategory || !details) {
+      await discardUpload(req.file);
       res.status(400).json({ message: 'Missing required fields' });
+      return;
+    }
+
+    const items = normalizeDimensions(dimensions);
+    if (!items.ok) {
+      await discardUpload(req.file);
+      res.status(400).json({ message: items.message });
       return;
     }
 
@@ -24,13 +33,14 @@ export const createWindowQuote = async (req: Request, res: Response): Promise<vo
         phone,
         serviceCategory,
         details,
-        dimensions: dimensions || null,
+        dimensions: items.value,
         imageUrl,
       }
     });
 
     res.status(201).json({ message: 'Window quote saved successfully', windowQuote });
   } catch (error) {
+    await discardUpload(req.file);
     console.error('Error in createWindowQuote:', error);
     res.status(500).json({ message: 'Internal server error' });
   }

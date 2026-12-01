@@ -2,8 +2,10 @@ import { useState, useRef } from 'react';
 import { createServiceRequest } from '../services/api.service';
 import MyRequests from './MyRequests';
 import WindowQuoteModal from './WindowQuoteModal';
+import { useCurrentUser } from '../features/auth/useAuth';
 
 export default function CreateRequest({ onLogout }: { onLogout: () => void }) {
+  const user = useCurrentUser();
   const [showWindowModal, setShowWindowModal] = useState(false);
   const [activeTab, setActiveTab] = useState<'create' | 'requests'>('create');
   const [step, setStep] = useState<number>(1);
@@ -71,6 +73,11 @@ export default function CreateRequest({ onLogout }: { onLogout: () => void }) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Pulsar Enter en los pasos 1 y 2 envía el formulario: solo se avanza, no se publica.
+    if (step < 3) {
+      handleNextStep();
+      return;
+    }
     setLoading(true);
     setMessage({ type: '', text: '' });
 
@@ -105,8 +112,7 @@ export default function CreateRequest({ onLogout }: { onLogout: () => void }) {
   };
 
   // Nombre amigable del usuario
-  const email = localStorage.getItem('email') || '';
-  const friendlyName = email ? email.split('@')[0].charAt(0).toUpperCase() + email.split('@')[0].slice(1) : 'Cliente';
+  const friendlyName = user.fullName || user.email.split('@')[0];
   const initialLetter = friendlyName.charAt(0);
 
   return (
@@ -174,16 +180,16 @@ export default function CreateRequest({ onLogout }: { onLogout: () => void }) {
         {activeTab === 'create' ? (
           <div className="space-y-6">
             {/* Greeting Hero Stitch */}
-            <div className="relative overflow-hidden bg-primary-container text-white rounded-3xl p-6 shadow-xl">
+            <div className="relative overflow-hidden bg-primary-container text-on-primary-container rounded-3xl p-6 shadow-xl">
               <div className="absolute -right-8 -bottom-8 w-40 h-40 bg-secondary/30 rounded-full blur-2xl pointer-events-none"></div>
               <div className="relative z-10 flex items-center justify-between">
                 <div>
-                  <div className="inline-flex items-center gap-1 px-3 py-0.5 rounded-full bg-white/10 text-xs font-semibold backdrop-blur-md mb-2">
+                  <div className="inline-flex items-center gap-1 px-3 py-0.5 rounded-full bg-white/70 text-xs font-semibold backdrop-blur-md mb-2">
                     <span className="material-symbols-outlined text-[14px]">home_repair_service</span>
                     ListoApp Concierge
                   </div>
                   <h2 className="text-xl md:text-2xl font-extrabold tracking-tight">¡Hola, {friendlyName}! 👋</h2>
-                  <p className="text-xs text-slate-300 mt-1">¿Qué espacio de tu hogar renovamos hoy?</p>
+                  <p className="text-xs text-on-primary-container mt-1">¿Qué espacio de tu hogar renovamos hoy?</p>
                 </div>
                 <button
                   type="button"

@@ -10,68 +10,18 @@ import {
   updateProfileAvatar
 } from '../services/api.service';
 import type { UserProfile, ProviderExperience } from '../services/api.service';
+import type { FeedService, ProviderJob, ProviderOffer, ServiceStatus } from '../shared/api/types';
+import { useCurrentUser } from '../features/auth/useAuth';
 import CancelRequestButton from '../components/CancelRequestButton';
-
-interface ServiceRequestItem {
-  id: string;
-  title: string;
-  description: string;
-  category: string;
-  priceSuggested: number;
-  status: string;
-  createdAt: string;
-  client?: {
-    id: string;
-    email: string;
-    fullName?: string | null;
-    phone?: string | null;
-  };
-}
-
-interface JobOfferItem {
-  id: string;
-  priceOffered: number;
-  comment: string;
-  status: string;
-}
-
-interface JobItem {
-  id: string;
-  title: string;
-  description: string;
-  category: string;
-  priceSuggested: number;
-  status: string;
-  client?: {
-    id: string;
-    email: string;
-    fullName?: string | null;
-    phone?: string | null;
-  };
-  offers?: JobOfferItem[];
-}
-
-interface ProviderOfferItem {
-  id: string;
-  serviceRequestId: string;
-  priceOffered: number;
-  comment: string;
-  status: string;
-  createdAt: string;
-  serviceRequest?: {
-    id: string;
-    title: string;
-    category: string;
-  };
-}
 
 type PanelView = 'feed' | 'my-jobs' | 'credits' | 'profile';
 
 export default function DashboardProvider({ onLogout }: { onLogout: () => void }) {
+  const sessionUser = useCurrentUser();
   const [panelView, setPanelView] = useState<PanelView>('feed');
-  const [services, setServices] = useState<ServiceRequestItem[]>([]);
-  const [jobs, setJobs] = useState<JobItem[]>([]);
-  const [myOffers, setMyOffers] = useState<ProviderOfferItem[]>([]);
+  const [services, setServices] = useState<FeedService[]>([]);
+  const [jobs, setJobs] = useState<ProviderJob[]>([]);
+  const [myOffers, setMyOffers] = useState<ProviderOffer[]>([]);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
 
   const [loading, setLoading] = useState(true);
@@ -84,7 +34,7 @@ export default function DashboardProvider({ onLogout }: { onLogout: () => void }
   const [selectedCategory, setSelectedCategory] = useState<string>('Todas');
 
   // Estado para el Modal Flotante Exprés de Oferta
-  const [activeOfferService, setActiveOfferService] = useState<ServiceRequestItem | null>(null);
+  const [activeOfferService, setActiveOfferService] = useState<FeedService | null>(null);
   const [quickPrice, setQuickPrice] = useState<string>('');
   const [quickComment, setQuickComment] = useState<string>('');
   const [agreeTerms, setAgreeTerms] = useState<boolean>(true);
@@ -166,19 +116,14 @@ export default function DashboardProvider({ onLogout }: { onLogout: () => void }
     }).format(value);
   };
 
-  const storedName = localStorage.getItem('userName');
-  const email = localStorage.getItem('email') || '';
-  const friendlyName =
-    userProfile?.fullName ||
-    storedName ||
-    (email ? email.split('@')[0].charAt(0).toUpperCase() + email.split('@')[0].slice(1) : 'Profesional');
+  const friendlyName = userProfile?.fullName || sessionUser.fullName || sessionUser.email.split('@')[0];
   const initialLetter = friendlyName.charAt(0);
-  const userRating = userProfile?.rating ?? Number(localStorage.getItem('userRating') || '5.0');
+  const userRating = userProfile?.rating ?? sessionUser.rating ?? 5;
   const availableCredits = userProfile?.availableCredits ?? 0;
   const frozenCredits = userProfile?.frozenCredits ?? 0;
 
   // Abrir modal exprés de oferta verificando créditos disponibles
-  const handleOpenQuickOffer = (service: ServiceRequestItem) => {
+  const handleOpenQuickOffer = (service: FeedService) => {
     if (availableCredits <= 0) {
       alert('⚠️ Saldo insuficiente: Tienes 0 créditos disponibles. Cada postulación reserva 1 crédito (4 €). Te redirigimos a tu billetera para recargar créditos.');
       setPanelView('credits');
@@ -244,7 +189,7 @@ export default function DashboardProvider({ onLogout }: { onLogout: () => void }
     return cat.includes(term) || title.includes(term);
   });
 
-  const handleUpdateJobStatus = async (serviceId: string, nextStatus: string) => {
+  const handleUpdateJobStatus = async (serviceId: string, nextStatus: ServiceStatus) => {
     setUpdatingJobId(serviceId);
     try {
       await updateServiceStatus(serviceId, nextStatus);
@@ -1236,8 +1181,8 @@ export default function DashboardProvider({ onLogout }: { onLogout: () => void }
 
       {/* Floating BottomSheet Modal para Envío Exprés de Ofertas */}
       {activeOfferService && (
-        <div className="fixed inset-0 z-50 bg-inverse-surface/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-          <div className="bg-surface w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden border border-surface-container animate-in slide-in-from-bottom duration-300">
+        <div className="fixed inset-0 z-[60] bg-inverse-surface/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
+          <div className="bg-surface w-full sm:max-w-md max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl shadow-2xl border border-surface-container animate-in slide-in-from-bottom duration-300">
             
             {/* Modal Header */}
             <div className="px-6 py-4 bg-surface-container-lowest border-b border-surface-container flex items-center justify-between">

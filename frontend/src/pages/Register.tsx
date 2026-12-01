@@ -1,17 +1,18 @@
 import { useState, useEffect, useRef } from 'react';
 import { registerUser } from '../services/api.service';
 import ListoLogo from '../components/ui/ListoLogo';
+import type { PublicView } from '../app/views';
 
 type RoleType = 'CLIENT' | 'PROVIDER';
 type DocumentType = 'DNI' | 'NIE' | 'PASSPORT';
-type ViewState = 'home-public' | 'login' | 'register' | 'create-request' | 'dashboard-provider' | 'window-quotes-admin';
 
 interface RegisterProps {
-  setView: (v: ViewState) => void;
-  onSuccess?: () => void;
+  setView: (v: PublicView) => void;
+  /** La cuenta se creó: la app lleva al inicio de sesión con un aviso. */
+  onRegistered: () => void;
 }
 
-export default function Register({ setView }: RegisterProps) {
+export default function Register({ setView, onRegistered }: RegisterProps) {
   const [role, setRole] = useState<RoleType>('CLIENT');
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
@@ -30,7 +31,6 @@ export default function Register({ setView }: RegisterProps) {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [successMessage, setSuccessMessage] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -80,7 +80,6 @@ export default function Register({ setView }: RegisterProps) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    setSuccessMessage('');
 
     if (!fullName.trim()) {
       setError('Por favor ingresa tu nombre y apellidos completos.');
@@ -152,14 +151,10 @@ export default function Register({ setView }: RegisterProps) {
         });
       }
 
-      setSuccessMessage('¡Cuenta creada correctamente! Redirigiendo a iniciar sesión...');
-      setTimeout(() => {
-        setView('login');
-      }, 1500);
+      onRegistered();
     } catch (err) {
       const errorObj = err as Error;
       setError(errorObj.message || 'Error al completar el registro.');
-    } finally {
       setLoading(false);
     }
   };
@@ -195,14 +190,6 @@ export default function Register({ setView }: RegisterProps) {
           </div>
         )}
 
-        {/* Alerta de Éxito */}
-        {successMessage && (
-          <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl text-xs sm:text-sm font-medium flex items-start gap-2.5">
-            <span className="material-symbols-outlined text-[20px] text-emerald-600 shrink-0">check_circle</span>
-            <span>{successMessage}</span>
-          </div>
-        )}
-        
         {/* Selector de Rol Principal */}
         <div className="space-y-2">
           <label className="text-[11px] font-black uppercase tracking-wider text-slate-600 block">
