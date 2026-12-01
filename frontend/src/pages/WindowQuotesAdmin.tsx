@@ -1,25 +1,7 @@
 import { useEffect, useState } from 'react';
 import { exportWindowQuotesExcel, getWindowQuotes, updateWindowQuoteStatus } from '../services/api.service';
-
-interface QuoteItem {
-  description?: string;
-  dimensions?: string;
-  quantity?: number;
-}
-
-interface WindowQuote {
-  id: string;
-  fullName: string;
-  email: string;
-  phone: string;
-  serviceCategory: string;
-  details: string | null;
-  dimensions: string | null;
-  imageUrl: string | null;
-  status: string;
-  createdAt: string;
-  updatedAt?: string;
-}
+import { parseDimensions } from '../features/admin/parseDimensions';
+import type { WindowQuote, WindowQuoteStatus } from '../shared/api/types';
 
 const statusOptions = [
   { key: 'PENDING', label: 'Pendientes' },
@@ -51,7 +33,7 @@ export default function WindowQuotesAdmin() {
     fetchQuotes();
   }, []);
 
-  const handleStatusChange = async (id: string, newStatus: string) => {
+  const handleStatusChange = async (id: string, newStatus: WindowQuoteStatus) => {
     try {
       await updateWindowQuoteStatus(id, newStatus);
       setQuotes((prev) => prev.map((q) => (q.id === id ? { ...q, status: newStatus } : q)));
@@ -76,17 +58,6 @@ export default function WindowQuotesAdmin() {
       const errorObj = err as Error;
       setError(errorObj.message || 'Error al exportar a Excel');
     }
-  };
-
-  const parseDimensions = (dimensionsStr: string | null): QuoteItem[] => {
-    if (!dimensionsStr) return [];
-    try {
-      const parsed = JSON.parse(dimensionsStr);
-      if (Array.isArray(parsed)) return parsed as QuoteItem[];
-    } catch {
-      // not JSON
-    }
-    return [];
   };
 
   const filteredQuotes = quotes.filter((quote) => quote.status === filteredStatus);
@@ -329,7 +300,7 @@ export default function WindowQuotesAdmin() {
                         </span>
                         <select
                           value={quote.status}
-                          onChange={(e) => handleStatusChange(quote.id, e.target.value)}
+                          onChange={(e) => handleStatusChange(quote.id, e.target.value as WindowQuoteStatus)}
                           className="bg-surface-container-lowest border border-surface-container rounded-2xl px-3 py-1.5 text-xs text-on-surface font-semibold outline-none focus:ring-2 focus:ring-secondary cursor-pointer shadow-sm"
                         >
                           <option value="PENDING">Pendiente</option>

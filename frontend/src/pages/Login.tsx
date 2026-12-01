@@ -1,10 +1,16 @@
 import { useState } from 'react';
-import { loginUser } from '../services/api.service';
+import { useAuth } from '../features/auth/useAuth';
+import type { Notice, PublicView } from '../app/views';
 import ListoLogo from '../components/ui/ListoLogo';
 
-type ViewState = 'home-public' | 'login' | 'register' | 'create-request' | 'dashboard-provider' | 'window-quotes-admin';
+interface LoginProps {
+  setView: (v: PublicView) => void;
+  /** Aviso previo: cuenta recién creada o sesión expirada. */
+  notice?: Notice | null;
+}
 
-export default function Login({ setView, onSuccess }: { setView: (v: ViewState) => void; onSuccess: () => void }) {
+export default function Login({ setView, notice }: LoginProps) {
+  const { login } = useAuth();
   const [formData, setFormData] = useState({ email: '', password: '' });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -14,20 +20,10 @@ export default function Login({ setView, onSuccess }: { setView: (v: ViewState) 
     setLoading(true);
     setError('');
     try {
-      const res = await loginUser(formData);
-      localStorage.setItem('token', res.token);
-      localStorage.setItem('role', res.user.role);
-      localStorage.setItem('email', res.user.email);
-      const fullName = [res.user.firstName, res.user.lastName].filter(Boolean).join(' ') || res.user.fullName || res.user.email?.split('@')[0] || 'Usuario';
-      localStorage.setItem('userName', fullName);
-      localStorage.setItem('userPhone', res.user.phone || '');
-      localStorage.setItem('userRating', String(res.user.rating || 5.0));
-      localStorage.setItem('user', JSON.stringify(res.user));
-      onSuccess();
+      await login(formData); // Si va bien, la app cambia de pantalla sola.
     } catch (err) {
       const errorObj = err as Error;
       setError(errorObj.message || 'Error al iniciar sesión');
-    } finally {
       setLoading(false);
     }
   };
@@ -53,14 +49,25 @@ export default function Login({ setView, onSuccess }: { setView: (v: ViewState) 
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
+        {notice && !error && (
+          <div
+            role="status"
+            className={`p-3.5 border rounded-2xl text-sm font-medium ${
+              notice.type === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}
+          >
+            {notice.text}
+          </div>
+        )}
+
         {error && (
-          <div className="p-3.5 bg-red-50 border border-red-100 text-red-700 rounded-2xl text-sm font-medium">
+          <div role="alert" className="p-3.5 bg-red-50 border border-red-100 text-red-700 rounded-2xl text-sm font-medium">
             {error}
           </div>
         )}
 
         <div className="space-y-1.5">
-          <label className="text-xs font-heading font-semibold text-slate-700 uppercase tracking-wider">Correo electrónico</label>
+          <label htmlFor="login-email" className="text-xs font-heading font-semibold text-slate-700 uppercase tracking-wider">Correo electrónico</label>
           <div className="relative">
             <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
               <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor" className="w-5 h-5">
@@ -68,6 +75,9 @@ export default function Login({ setView, onSuccess }: { setView: (v: ViewState) 
               </svg>
             </span>
             <input
+              id="login-email"
+              name="email"
+              autoComplete="email"
               type="email"
               required
               placeholder="ejemplo@correo.com"
@@ -78,7 +88,7 @@ export default function Login({ setView, onSuccess }: { setView: (v: ViewState) 
         </div>
 
         <div className="space-y-1.5">
-          <label className="text-xs font-heading font-semibold text-slate-700 uppercase tracking-wider">Contraseña</label>
+          <label htmlFor="login-password" className="text-xs font-heading font-semibold text-slate-700 uppercase tracking-wider">Contraseña</label>
           <div className="relative">
             <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
               <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor" className="w-5 h-5">
@@ -86,6 +96,9 @@ export default function Login({ setView, onSuccess }: { setView: (v: ViewState) 
               </svg>
             </span>
             <input
+              id="login-password"
+              name="password"
+              autoComplete="current-password"
               type="password"
               required
               placeholder="••••••••"

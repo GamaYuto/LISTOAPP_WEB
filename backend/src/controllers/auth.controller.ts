@@ -16,7 +16,7 @@ import {
 } from '../types/auth.types';
 
 import { env } from '../config/env';
-import { PRIVATE_UPLOADS_DIR, publicUploadUrl } from '../middlewares/upload.middleware';
+import { PRIVATE_UPLOADS_DIR, discardUpload, publicUploadUrl } from '../middlewares/upload.middleware';
 
 const JWT_SECRET = env.JWT_SECRET;
 const MIN_PASSWORD_LENGTH = 8;
@@ -24,12 +24,6 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const EUR_PER_CREDIT = 4;
 
 const getBaseApiUrl = (): string => env.API_URL;
-
-/** Borra un archivo subido (p. ej. el documento de identidad) si el registro no llega a completarse. */
-const discardUpload = async (file: Express.Multer.File | undefined): Promise<void> => {
-  if (!file) return;
-  await fs.promises.unlink(file.path).catch(() => undefined);
-};
 
 export const register = async (req: Request, res: Response): Promise<void> => {
   // Si la validación falla, el documento subido no debe quedarse en el disco (minimización RGPD).
