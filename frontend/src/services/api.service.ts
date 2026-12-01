@@ -1,21 +1,15 @@
 const getApiBaseUrl = () => {
+  // 1. URL explícita (producción: VITE_API_URL=https://tudominio.com/api en .env.production)
+  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
+
   if (typeof window !== 'undefined') {
-    if (
-      window.location.hostname.includes('trycloudflare.com') ||
-      window.location.hostname.includes('ngrok') ||
-      window.location.protocol === 'https:'
-    ) {
-      return `${window.location.origin}/api`;
-    }
-
-    if (window.location.port === '8080') {
-      return `${window.location.origin}/api`;
-    }
-
+    // 2. Desarrollo con Vite (puerto 5173): el backend corre en el puerto 3000 del mismo host,
+    //    lo que permite probar desde el móvil en la red local.
     if (window.location.port === '5173') {
       return `http://${window.location.hostname}:3000/api`;
     }
 
+    // 3. Mismo dominio detrás de Nginx (el VPS reenvía /api al backend).
     return `${window.location.origin}/api`;
   }
 
