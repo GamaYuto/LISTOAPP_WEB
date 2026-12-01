@@ -15,13 +15,29 @@ import {
   JwtUserPayload,
 } from '../types/auth.types';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'super-secret-key-change-in-prod';
+import { env } from '../config/env';
+import { PRIVATE_UPLOADS_DIR, publicUploadUrl } from '../middlewares/upload.middleware';
 
-const getBaseApiUrl = (): string => {
-  return (process.env.API_URL || 'http://localhost:3000').replace(/\/+$/, '');
+const JWT_SECRET = env.JWT_SECRET;
+const MIN_PASSWORD_LENGTH = 8;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const EUR_PER_CREDIT = 4;
+
+const getBaseApiUrl = (): string => env.API_URL;
+
+/** Borra un archivo subido (p. ej. el documento de identidad) si el registro no llega a completarse. */
+const discardUpload = async (file: Express.Multer.File | undefined): Promise<void> => {
+  if (!file) return;
+  await fs.promises.unlink(file.path).catch(() => undefined);
 };
 
 export const register = async (req: Request, res: Response): Promise<void> => {
+  // Si la validación falla, el documento subido no debe quedarse en el disco (minimización RGPD).
+  const rejectWith = async (status: number, message: string): Promise<void> => {
+    await discardUpload(req.file);
+    res.status(status).json({ message });
+  };
+
   try {
     const {
       email,
@@ -42,33 +58,38 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       '';
 
     // 1. Validaciones básicas obligatorias
-    if (!email || !password || !role || !phone || !resolvedFullName) {
-      res.status(400).json({
-        message: 'fullName, phone, email, password y role son campos obligatorios.',
-      });
+    if (!email || !password || !role || !phone || !phone.trim() || !resolvedFullName) {
+      await rejectWith(400, 'Nombre completo, teléfono, email, contraseña y rol son obligatorios.');
       return;
     }
 
-    if (role !== Role.CLIENT && role !== Role.PROVIDER && role !== Role.ADMIN) {
-      res.status(400).json({ message: 'El rol debe ser CLIENT o PROVIDER' });
+    if (!EMAIL_REGEX.test(email.trim())) {
+      await rejectWith(400, 'El correo electrónico no tiene un formato válido.');
+      return;
+    }
+
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      await rejectWith(400, `La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`);
+      return;
+    }
+
+    // El rol ADMIN nunca se obtiene desde el registro público (solo con `npm run create-admin`).
+    if (role !== Role.CLIENT && role !== Role.PROVIDER) {
+      await rejectWith(400, 'El rol debe ser CLIENT o PROVIDER');
       return;
     }
 
     // 2. Validaciones KYC para técnicos (PROVIDER)
+    const normalizedDocType = documentType ? documentType.toUpperCase() : undefined;
     if (role === Role.PROVIDER) {
-      if (!address || !address.trim() || !documentType || !documentNumber || !documentNumber.trim()) {
-        res.status(400).json({
-          message:
-            'Para técnicos es obligatorio indicar address, documentType (DNI, NIE o PASSPORT) y documentNumber.',
-        });
+      if (!address || !address.trim() || !normalizedDocType || !documentNumber || !documentNumber.trim()) {
+        await rejectWith(400,
+          'Para técnicos es obligatorio indicar dirección, tipo de documento (DNI, NIE o pasaporte) y número de documento.');
         return;
       }
 
-      const validDocTypes: string[] = [DocumentType.DNI, DocumentType.NIE, DocumentType.PASSPORT];
-      if (!validDocTypes.includes(documentType.toUpperCase())) {
-        res.status(400).json({
-          message: 'documentType inválido. Los tipos permitidos son DNI, NIE o PASSPORT.',
-        });
+      if (!(Object.values(DocumentType) as string[]).includes(normalizedDocType)) {
+        await rejectWith(400, 'Tipo de documento inválido. Los tipos permitidos son DNI, NIE o PASSPORT.');
         return;
       }
     }
@@ -76,15 +97,17 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     // 3. Comprobar existencia previa de email
     const existingUser = await prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
     if (existingUser) {
-      res.status(409).json({ message: 'El correo electrónico ya está registrado' });
+      await rejectWith(409, 'El correo electrónico ya está registrado');
       return;
     }
 
-    // 4. Procesar imagen de documento si se adjuntó
+    // 4. Documento de identidad: se guarda en la carpeta privada; solo un ADMIN puede descargarlo.
+    //    Los clientes no necesitan documento: si lo envían, se descarta.
     let documentImageUrl: string | null = null;
-    if (req.file) {
-      const baseUrl = getBaseApiUrl();
-      documentImageUrl = `${baseUrl}/uploads/${req.file.filename}`;
+    if (req.file && role === Role.PROVIDER) {
+      documentImageUrl = req.file.filename;
+    } else {
+      await discardUpload(req.file);
     }
 
     // 5. Hashear contraseña
@@ -105,8 +128,8 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         lastName: lastName ? lastName.trim() : resolvedFullName.split(' ').slice(1).join(' ') || null,
         phone: phone.trim(),
         address: address ? address.trim() : null,
-        documentType: documentType ? (documentType.toUpperCase() as DocumentType) : null,
-        documentNumber: documentNumber ? documentNumber.trim() : null,
+        documentType: role === Role.PROVIDER ? (normalizedDocType as DocumentType) : null,
+        documentNumber: role === Role.PROVIDER && documentNumber ? documentNumber.trim() : null,
         documentImageUrl,
         isVerified: false,
         avatarUrl: null,
@@ -131,9 +154,9 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       },
     });
   } catch (error) {
-    const err = error as Error;
-    console.error('Error in register:', err.message);
-    res.status(500).json({ message: 'Internal server error', details: err.message });
+    await discardUpload(req.file);
+    console.error('Error in register:', error);
+    res.status(500).json({ message: 'Internal server error' });
   }
 };
 
@@ -249,8 +272,7 @@ export const updateProfile = async (req: AuthRequest, res: Response): Promise<vo
     let avatarUrl: string | undefined = undefined;
 
     if (req.file) {
-      const baseUrl = getBaseApiUrl();
-      avatarUrl = `${baseUrl}/uploads/${req.file.filename}`;
+      avatarUrl = publicUploadUrl(getBaseApiUrl(), req.file.filename);
     }
 
     const updated = await prisma.user.update({
@@ -287,43 +309,51 @@ export const updateProfile = async (req: AuthRequest, res: Response): Promise<vo
   }
 };
 
+/**
+ * Acredita créditos a un técnico. Solo ADMIN: mientras no haya pasarela de pago integrada,
+ * el admin lo hace tras confirmar el pago (transferencia, Bizum...). Queda registrado en PaymentTransaction.
+ */
 export const rechargeCredits = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const user = req.user;
-    if (!user || user.role !== Role.PROVIDER) {
-      res.status(403).json({ message: 'Solo los técnicos (PROVIDER) pueden recargar créditos.' });
+    const { providerId, credits, amountEur }: RechargeCreditsBody = req.body;
+    const numericCredits = Number(credits);
+
+    if (!providerId) {
+      res.status(400).json({ message: 'providerId es obligatorio.' });
       return;
     }
-
-    const { credits, amountEur }: RechargeCreditsBody = req.body;
-    const numericCredits = Number(credits);
-    const numericAmountEur = Number(amountEur);
 
     if (!Number.isInteger(numericCredits) || numericCredits <= 0) {
       res.status(400).json({ message: 'La cantidad de créditos debe ser un número entero mayor a 0.' });
       return;
     }
 
-    // Regla de negocio: 1 crédito = 4 EUR
-    const expectedAmountEur = numericCredits * 4;
+    // Regla de negocio: 1 crédito = 4 EUR (si no se indica el importe, se calcula).
+    const expectedAmountEur = numericCredits * EUR_PER_CREDIT;
+    const numericAmountEur = amountEur === undefined ? expectedAmountEur : Number(amountEur);
     if (numericAmountEur !== expectedAmountEur) {
       res.status(400).json({
-        message: `Monto inválido. ${numericCredits} créditos equivalen exactamente a ${expectedAmountEur} EUR (4 € por crédito).`,
+        message: `Importe inválido. ${numericCredits} créditos equivalen a ${expectedAmountEur} EUR (${EUR_PER_CREDIT} € por crédito).`,
       });
       return;
     }
 
-    const updatedUser = await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        availableCredits: { increment: numericCredits },
-      },
-      select: {
-        id: true,
-        availableCredits: true,
-        frozenCredits: true,
-      },
-    });
+    const provider = await prisma.user.findUnique({ where: { id: providerId }, select: { role: true } });
+    if (!provider || provider.role !== Role.PROVIDER) {
+      res.status(404).json({ message: 'Técnico no encontrado.' });
+      return;
+    }
+
+    const [updatedUser] = await prisma.$transaction([
+      prisma.user.update({
+        where: { id: providerId },
+        data: { availableCredits: { increment: numericCredits } },
+        select: { id: true, availableCredits: true, frozenCredits: true },
+      }),
+      prisma.paymentTransaction.create({
+        data: { userId: providerId, amount: numericAmountEur, status: 'COMPLETED' },
+      }),
+    ]);
 
     res.status(200).json({
       message: 'Recarga de créditos completada con éxito.',
@@ -359,7 +389,7 @@ export const createExperience = async (req: AuthRequest, res: Response): Promise
     // Procesar hasta 4 fotos subidas
     const files = (req.files as Express.Multer.File[]) || [];
     const baseUrl = getBaseApiUrl();
-    const photoUrls = files.map((file) => `${baseUrl}/uploads/${file.filename}`);
+    const photoUrls = files.map((file) => publicUploadUrl(baseUrl, file.filename));
     const testimonyPhotos = JSON.stringify(photoUrls);
 
     const experience = await prisma.providerExperience.create({
@@ -384,14 +414,37 @@ export const createExperience = async (req: AuthRequest, res: Response): Promise
   }
 };
 
-export const verifyProvider = async (req: AuthRequest, res: Response): Promise<void> => {
+/** Ruta absoluta del documento privado de un técnico, o null si no hay (o el valor no es un nombre de archivo seguro). */
+const privateDocumentPath = (stored: string | null): string | null => {
+  if (!stored) return null;
+  const filename = path.basename(stored);
+  return path.join(PRIVATE_UPLOADS_DIR, filename);
+};
+
+/** Descarga del documento de identidad de un técnico. Solo ADMIN (la ruta lo exige). */
+export const getProviderDocument = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const user = req.user;
-    if (!user || user.role !== Role.ADMIN) {
-      res.status(403).json({ message: 'Acceso denegado: solo administradores pueden verificar técnicos.' });
+    const provider = await prisma.user.findUnique({
+      where: { id: req.params.id as string },
+      select: { role: true, documentImageUrl: true },
+    });
+
+    const filePath = provider?.role === Role.PROVIDER ? privateDocumentPath(provider.documentImageUrl) : null;
+    if (!filePath || !fs.existsSync(filePath)) {
+      res.status(404).json({ message: 'Este técnico no tiene documento pendiente de revisión.' });
       return;
     }
 
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(filePath);
+  } catch (error) {
+    console.error('Error in getProviderDocument:', error);
+    res.status(500).json({ message: 'Internal server error' });
+  }
+};
+
+export const verifyProvider = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
     const providerId = req.params.id as string;
     if (!providerId) {
       res.status(400).json({ message: 'Se requiere el ID del técnico a verificar.' });
@@ -415,9 +468,8 @@ export const verifyProvider = async (req: AuthRequest, res: Response): Promise<v
     // Purgar físicamente del disco el documento sensible para cumplir con minimización de datos RGPD
     if (provider.documentImageUrl) {
       try {
-        const filename = path.basename(provider.documentImageUrl);
-        const filePath = path.join(__dirname, '../../uploads', filename);
-        if (fs.existsSync(filePath)) {
+        const filePath = privateDocumentPath(provider.documentImageUrl);
+        if (filePath && fs.existsSync(filePath)) {
           await fs.promises.unlink(filePath);
         }
       } catch (fsErr) {

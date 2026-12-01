@@ -1,7 +1,9 @@
+import { Role } from './enums';
+
 export interface JwtUserPayload {
   id: string;
   email: string;
-  role: string;
+  role: Role;
   fullName?: string | null;
   firstName?: string | null;
   lastName?: string | null;
@@ -26,6 +28,7 @@ export interface LoginBody {
 }
 
 export interface RechargeCreditsBody {
+  providerId?: string;
   credits?: number | string;
   amountEur?: number | string;
 }
@@ -46,7 +49,7 @@ export interface UpdateProfileBody {
 export interface UserSummaryResponse {
   id: string;
   email: string;
-  role: string;
+  role: Role;
   fullName: string | null;
   phone: string | null;
   availableCredits: number;

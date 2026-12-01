@@ -2,12 +2,15 @@ import { Response } from 'express';
 import { Role, OfferStatus, ServiceStatus } from '../types/enums';
 import { AuthRequest } from '../middlewares/auth.middleware';
 import { prisma } from '../lib/prisma';
+import { BusinessError } from '../lib/businessError';
 
 interface CreateOfferBody {
   serviceRequestId?: string;
   priceOffered?: number | string;
   comment?: string;
 }
+
+const MAX_COMMENT_LENGTH = 1000;
 
 export const createOffer = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -26,8 +29,8 @@ export const createOffer = async (req: AuthRequest, res: Response): Promise<void
       return;
     }
 
-    const numericPrice = parseFloat(String(priceOffered));
-    if (isNaN(numericPrice) || numericPrice <= 0) {
+    const numericPrice = Number(priceOffered);
+    if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
       res.status(400).json({ message: 'El precio ofrecido debe ser un número positivo.' });
       return;
     }
@@ -35,6 +38,7 @@ export const createOffer = async (req: AuthRequest, res: Response): Promise<void
     // 2. Verificar que la solicitud de servicio exista y esté PENDING
     const serviceRequest = await prisma.serviceRequest.findUnique({
       where: { id: serviceRequestId },
+      select: { status: true },
     });
 
     if (!serviceRequest) {
@@ -47,67 +51,64 @@ export const createOffer = async (req: AuthRequest, res: Response): Promise<void
       return;
     }
 
-    // 3. Verificar que el técnico no haya enviado ya una oferta previa a esta misma solicitud
-    const existingOffer = await prisma.offer.findFirst({
-      where: {
-        serviceRequestId,
-        providerId: user.id,
-      },
+    // 3. No se puede postular dos veces (también lo garantiza @@unique en la base de datos)
+    const existingOffer = await prisma.offer.findUnique({
+      where: { serviceRequestId_providerId: { serviceRequestId, providerId: user.id } },
+      select: { id: true },
     });
 
     if (existingOffer) {
-      res.status(400).json({ message: 'Ya has enviado una oferta previa para esta solicitud de servicio.' });
+      res.status(409).json({ message: 'Ya has enviado una oferta previa para esta solicitud de servicio.' });
       return;
     }
 
-    // 4. Verificar créditos del técnico (mínimo 1 crédito disponible)
-    const technician = await prisma.user.findUnique({
-      where: { id: user.id },
-      select: { availableCredits: true, frozenCredits: true },
-    });
-
-    if (!technician || technician.availableCredits < 1) {
-      res.status(402).json({
-        message: 'Saldo insuficiente. Necesitas al menos 1 crédito (4 €) para postularte a este servicio.',
+    // 4. Transacción atómica: retener 1 crédito SOLO si hay saldo (el filtro va en el propio UPDATE,
+    //    así dos ofertas simultáneas no pueden dejar el saldo en negativo) y crear la oferta.
+    const result = await prisma.$transaction(async (tx) => {
+      const { count } = await tx.user.updateMany({
+        where: { id: user.id, availableCredits: { gte: 1 } },
+        data: { availableCredits: { decrement: 1 }, frozenCredits: { increment: 1 } },
       });
-      return;
-    }
+      if (count !== 1) {
+        throw new BusinessError(402, 'Saldo insuficiente. Necesitas al menos 1 crédito (4 €) para postularte a este servicio.');
+      }
 
-    // 5. Transacción atómica: crear oferta PENDING y retener crédito (availableCredits - 1, frozenCredits + 1)
-    const [offer, updatedProvider] = await prisma.$transaction([
-      prisma.offer.create({
+      const offer = await tx.offer.create({
         data: {
           serviceRequestId,
           providerId: user.id,
           priceOffered: numericPrice,
-          comment: comment ? String(comment).trim() : null,
+          comment: comment ? String(comment).trim().slice(0, MAX_COMMENT_LENGTH) : null,
           status: OfferStatus.PENDING,
         },
-      }),
-      prisma.user.update({
+      });
+
+      const balance = await tx.user.findUniqueOrThrow({
         where: { id: user.id },
-        data: {
-          availableCredits: { decrement: 1 },
-          frozenCredits: { increment: 1 },
-        },
-        select: {
-          id: true,
-          availableCredits: true,
-          frozenCredits: true,
-        },
-      }),
-    ]);
+        select: { availableCredits: true, frozenCredits: true },
+      });
+
+      return { offer, balance };
+    });
 
     res.status(201).json({
       message: 'Oferta enviada exitosamente. Se ha retenido 1 crédito.',
-      offer,
-      availableCredits: updatedProvider.availableCredits,
-      frozenCredits: updatedProvider.frozenCredits,
+      offer: result.offer,
+      availableCredits: result.balance.availableCredits,
+      frozenCredits: result.balance.frozenCredits,
     });
   } catch (error) {
-    const err = error as Error;
-    console.error('Error in createOffer:', err.message);
-    res.status(500).json({ message: 'Internal server error', details: err.message });
+    if (error instanceof BusinessError) {
+      res.status(error.status).json({ message: error.message });
+      return;
+    }
+    // Carrera con otra petición idéntica: la restricción única la rechaza y la transacción se deshace.
+    if ((error as { code?: string }).code === 'P2002') {
+      res.status(409).json({ message: 'Ya has enviado una oferta previa para esta solicitud de servicio.' });
+      return;
+    }
+    console.error('Error in createOffer:', error);
+    res.status(500).json({ message: 'Internal server error' });
   }
 };
 
@@ -141,10 +142,30 @@ export const getMyOffers = async (req: AuthRequest, res: Response): Promise<void
       orderBy: { createdAt: 'desc' },
     });
 
-    res.status(200).json(offers);
+    // El contacto del cliente es lo que el técnico "compra" con su crédito:
+    // solo se revela cuando su oferta ha sido aceptada.
+    const sanitized = offers.map((offer) => {
+      const client = offer.serviceRequest.client;
+      if (offer.status === OfferStatus.ACCEPTED) return offer;
+      return {
+        ...offer,
+        serviceRequest: {
+          ...offer.serviceRequest,
+          client: {
+            id: client.id,
+            firstName: client.firstName,
+            fullName: client.firstName,
+            lastName: null,
+            email: null,
+            phone: null,
+          },
+        },
+      };
+    });
+
+    res.status(200).json(sanitized);
   } catch (error) {
-    const err = error as Error;
-    console.error('Error in getMyOffers:', err.message);
+    console.error('Error in getMyOffers:', error);
     res.status(500).json({ message: 'Internal server error' });
   }
 };
@@ -161,7 +182,7 @@ export const acceptOffer = async (req: AuthRequest, res: Response): Promise<void
 
     const offer = await prisma.offer.findUnique({
       where: { id },
-      include: { serviceRequest: true },
+      include: { serviceRequest: { select: { clientId: true, status: true } } },
     });
 
     if (!offer) {
@@ -184,55 +205,43 @@ export const acceptOffer = async (req: AuthRequest, res: Response): Promise<void
       return;
     }
 
-    // Transacción interactiva completa:
-    // 1. Marca la oferta seleccionada como ACCEPTED
-    // 2. Marca ServiceRequest como ACCEPTED y asigna providerId
-    // 3. Descuenta definitivamente el crédito retenido al ganador (frozenCredits - 1)
-    // 4. Busca las ofertas PENDING rivales
-    // 5. Reembolsa el crédito retenido a cada rival (frozenCredits - 1, availableCredits + 1) y marca REJECTED
+    // Transacción interactiva:
+    // 1. La solicitud pasa a ACCEPTED solo si sigue PENDING en el momento del UPDATE: si llegan dos
+    //    aceptaciones a la vez, solo una gana y no se cobra dos veces.
+    // 2. La oferta elegida pasa a ACCEPTED y se cobra definitivamente su crédito retenido.
+    // 3. Las ofertas rivales pendientes pasan a REJECTED y se les devuelve el crédito.
     await prisma.$transaction(async (tx) => {
-      // 1. Marcar la oferta seleccionada como ACCEPTED
-      await tx.offer.update({
-        where: { id },
+      const { count } = await tx.serviceRequest.updateMany({
+        where: { id: offer.serviceRequestId, status: ServiceStatus.PENDING },
+        data: { status: ServiceStatus.ACCEPTED, providerId: offer.providerId },
+      });
+      if (count !== 1) {
+        throw new BusinessError(409, 'La solicitud ya no está pendiente.');
+      }
+
+      const accepted = await tx.offer.updateMany({
+        where: { id, status: OfferStatus.PENDING },
         data: { status: OfferStatus.ACCEPTED },
       });
+      if (accepted.count !== 1) {
+        throw new BusinessError(409, 'Esta oferta ya no está disponible.');
+      }
 
-      // 2. Marcar ServiceRequest como ACCEPTED y vincular técnico ganador
-      await tx.serviceRequest.update({
-        where: { id: offer.serviceRequestId },
-        data: {
-          status: ServiceStatus.ACCEPTED,
-          providerId: offer.providerId,
-        },
-      });
-
-      // 3. Descontar definitivamente el crédito congelado del técnico seleccionado
       await tx.user.update({
         where: { id: offer.providerId },
-        data: {
-          frozenCredits: { decrement: 1 },
-        },
+        data: { frozenCredits: { decrement: 1 } },
       });
 
-      // 4. Buscar ofertas rivales pendientes
       const rivalOffers = await tx.offer.findMany({
-        where: {
-          serviceRequestId: offer.serviceRequestId,
-          id: { not: id },
-          status: OfferStatus.PENDING,
-        },
+        where: { serviceRequestId: offer.serviceRequestId, id: { not: id }, status: OfferStatus.PENDING },
+        select: { id: true, providerId: true },
       });
 
-      // 5. Devolver créditos a los rivales no seleccionados y marcarlas REJECTED
       for (const rival of rivalOffers) {
         await tx.user.update({
           where: { id: rival.providerId },
-          data: {
-            frozenCredits: { decrement: 1 },
-            availableCredits: { increment: 1 },
-          },
+          data: { frozenCredits: { decrement: 1 }, availableCredits: { increment: 1 } },
         });
-
         await tx.offer.update({
           where: { id: rival.id },
           data: { status: OfferStatus.REJECTED },
@@ -244,8 +253,11 @@ export const acceptOffer = async (req: AuthRequest, res: Response): Promise<void
       message: 'Oferta aceptada con éxito. Crédito cobrado al técnico ganador y reembolsado a los demás postulantes.',
     });
   } catch (error) {
-    const err = error as Error;
-    console.error('Error in acceptOffer:', err.message);
-    res.status(500).json({ message: 'Internal server error', details: err.message });
+    if (error instanceof BusinessError) {
+      res.status(error.status).json({ message: error.message });
+      return;
+    }
+    console.error('Error in acceptOffer:', error);
+    res.status(500).json({ message: 'Internal server error' });
   }
 };

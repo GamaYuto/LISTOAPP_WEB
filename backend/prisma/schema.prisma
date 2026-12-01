@@ -1,26 +1,58 @@
 generator client {
-  provider        = "prisma-client-js"
-  previewFeatures = ["driverAdapters"]
-  engineType      = "wasm"
+  provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CLIENT
+  PROVIDER
+  ADMIN
+}
+
+enum DocumentType {
+  DNI
+  NIE
+  PASSPORT
+}
+
+enum ServiceStatus {
+  PENDING
+  ACCEPTED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum WindowQuoteStatus {
+  PENDING
+  QUOTED
+  ACCEPTED
+  REJECTED
 }
 
 model User {
   id               String               @id @default(uuid())
   email            String               @unique
   passwordHash     String
-  role             String
+  role             Role
   firstName        String?
   lastName         String?
   fullName         String?
   phone            String?
   address          String?
-  documentType     String?
+  documentType     DocumentType?
   documentNumber   String?
+  /// Nombre del archivo en uploads/private (no se sirve públicamente; solo el ADMIN lo descarga).
   documentImageUrl String?
   isVerified       Boolean              @default(false)
   avatarUrl        String?
@@ -45,6 +77,8 @@ model ProviderExperience {
   description     String
   testimonyPhotos String
   createdAt       DateTime @default(now())
+
+  @@index([providerId])
 }
 
 model ServiceRequest {
@@ -57,27 +91,39 @@ model ServiceRequest {
   description    String
   category       String
   priceSuggested Float
-  status         String        @default("PENDING")
+  status         ServiceStatus @default(PENDING)
+  startedAt      DateTime?
+  completedAt    DateTime?
+  cancelledAt    DateTime?
+  cancelledBy    Role?
+  cancelReason   String?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
   offers         Offer[]
+
+  @@index([status, createdAt])
+  @@index([clientId])
+  @@index([providerId])
 }
 
 model Offer {
   id               String         @id @default(uuid())
   serviceRequestId String
-  serviceRequest   ServiceRequest @relation(fields: [serviceRequestId], references: [id])
+  serviceRequest   ServiceRequest @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
   providerId       String
   provider         User           @relation("ProviderOffers", fields: [providerId], references: [id])
   priceOffered     Float
   comment          String?
-  status           String         @default("PENDING")
+  status           OfferStatus    @default(PENDING)
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
+
+  // Un técnico solo puede postular una vez por solicitud (y retener un solo crédito).
+  @@unique([serviceRequestId, providerId])
 }
 
 model WindowQuoteRequest {
-  id              String   @id @default(uuid())
+  id              String            @id @default(uuid())
   fullName        String
   email           String
   phone           String
@@ -85,17 +131,19 @@ model WindowQuoteRequest {
   details         String?
   dimensions      String?
   imageUrl        String?
-  status          String   @default("PENDING")
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  status          WindowQuoteStatus @default(PENDING)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@index([createdAt])
 }
 
 model ChatMessage {
-  id        String   @id @default(uuid())
-  senderId  String
+  id         String   @id @default(uuid())
+  senderId   String
   receiverId String
-  content   String
-  createdAt DateTime @default(now())
+  content    String
+  createdAt  DateTime @default(now())
 }
 
 model PaymentTransaction {

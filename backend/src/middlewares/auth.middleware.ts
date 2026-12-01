@@ -1,12 +1,19 @@
 import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
+import jwt, { JwtPayload } from 'jsonwebtoken';
+import { env } from '../config/env';
+import { Role } from '../types/enums';
 import { JwtUserPayload } from '../types/auth.types';
-
-const JWT_SECRET = process.env.JWT_SECRET || 'super-secret-key-change-in-prod';
 
 export interface AuthRequest extends Request {
   user?: JwtUserPayload;
 }
+
+const isJwtUser = (payload: string | JwtPayload | undefined): payload is JwtPayload & JwtUserPayload =>
+  typeof payload === 'object' &&
+  payload !== null &&
+  typeof payload.id === 'string' &&
+  typeof payload.email === 'string' &&
+  Object.values(Role).includes(payload.role as Role);
 
 export const authenticateToken = (req: AuthRequest, res: Response, next: NextFunction): void => {
   const authHeader = req.headers['authorization'];
@@ -17,12 +24,28 @@ export const authenticateToken = (req: AuthRequest, res: Response, next: NextFun
     return;
   }
 
-  jwt.verify(token, JWT_SECRET, (err, decoded) => {
-    if (err || !decoded) {
-      res.status(403).json({ message: 'Invalid token' });
+  jwt.verify(token, env.JWT_SECRET, (err, decoded) => {
+    if (err || !isJwtUser(decoded)) {
+      res.status(401).json({ message: 'Sesión inválida o expirada. Inicia sesión de nuevo.' });
       return;
     }
-    req.user = decoded as JwtUserPayload;
+    req.user = {
+      id: decoded.id,
+      email: decoded.email,
+      role: decoded.role,
+      fullName: decoded.fullName ?? null,
+      firstName: decoded.firstName ?? null,
+      lastName: decoded.lastName ?? null,
+    };
     next();
   });
 };
+
+export const requireRole = (...roles: Role[]) =>
+  (req: AuthRequest, res: Response, next: NextFunction): void => {
+    if (!req.user || !roles.includes(req.user.role)) {
+      res.status(403).json({ message: 'Forbidden: insufficient permissions' });
+      return;
+    }
+    next();
+  };
