@@ -1,20 +1,44 @@
 generator client {
-  provider        = "prisma-client-js"
-  previewFeatures = ["driverAdapters"]
+  provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
+enum Role {
+  CLIENT
+  PROVIDER
+  ADMIN
+}
 
+enum ServiceStatus {
+  PENDING
+  ACCEPTED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum WindowQuoteStatus {
+  PENDING
+  QUOTED
+  ACCEPTED
+  REJECTED
+}
 
 model User {
   id               String           @id @default(uuid())
   email            String           @unique
   passwordHash     String
-  role             String
+  role             Role
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
   clientRequests   ServiceRequest[] @relation("ClientRequests")
@@ -32,27 +56,33 @@ model ServiceRequest {
   description    String
   category       String
   priceSuggested Float
-  status         String @default("PENDING")
+  status         ServiceStatus @default(PENDING)
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
   offers         Offer[]
+
+  @@index([status, createdAt])
+  @@index([clientId])
 }
 
 model Offer {
   id               String         @id @default(uuid())
   serviceRequestId String
-  serviceRequest   ServiceRequest @relation(fields: [serviceRequestId], references: [id])
+  serviceRequest   ServiceRequest @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
   providerId       String
   provider         User           @relation("ProviderOffers", fields: [providerId], references: [id])
   priceOffered     Float
   comment          String?
-  status           String    @default("PENDING")
+  status           OfferStatus    @default(PENDING)
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
+
+  // Un proveedor solo puede hacer una oferta por solicitud.
+  @@unique([serviceRequestId, providerId])
 }
 
 model WindowQuoteRequest {
-  id              String   @id @default(uuid())
+  id              String            @id @default(uuid())
   fullName        String
   email           String
   phone           String
@@ -60,6 +90,8 @@ model WindowQuoteRequest {
   details         String
   dimensions      String?
   imageUrl        String?
-  status          String   @default("PENDING")
-  createdAt       DateTime @default(now())
+  status          WindowQuoteStatus @default(PENDING)
+  createdAt       DateTime          @default(now())
+
+  @@index([createdAt])
 }
