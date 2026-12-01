@@ -4,7 +4,8 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 
 import { prisma } from '../lib/prisma';
-const JWT_SECRET = process.env.JWT_SECRET || 'super-secret-key-change-in-prod';
+import { env } from '../config/env';
+const JWT_SECRET = env.JWT_SECRET;
 
 export const register = async (req: Request, res: Response): Promise<void> => {
   try {

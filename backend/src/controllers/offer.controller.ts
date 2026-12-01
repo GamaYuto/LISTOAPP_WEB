@@ -36,6 +36,15 @@ export const createOffer = async (req: AuthRequest, res: Response): Promise<void
       return;
     }
 
+    const existingOffer = await prisma.offer.findUnique({
+      where: { serviceRequestId_providerId: { serviceRequestId, providerId: user.id } }
+    });
+
+    if (existingOffer) {
+      res.status(409).json({ message: 'Ya enviaste una oferta para esta solicitud.' });
+      return;
+    }
+
     const offer = await prisma.offer.create({
       data: {
         serviceRequestId,

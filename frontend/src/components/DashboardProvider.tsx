@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { getPendingServices, createOffer } from '../services/api.service';
-import WindowQuotesAdmin from './WindowQuotesAdmin';
 
 export default function DashboardProvider({ onLogout }: { onLogout: () => void }) {
   const [services, setServices] = useState<any[]>([]);
@@ -16,9 +15,6 @@ export default function DashboardProvider({ onLogout }: { onLogout: () => void }
   const [quickPrice, setQuickPrice] = useState<string>('');
   const [quickComment, setQuickComment] = useState<string>('');
   const [agreeTerms, setAgreeTerms] = useState<boolean>(true);
-
-  // Tabs superiores de vista: Feed vs Cotizaciones
-  const [panelView, setPanelView] = useState<'feed' | 'window-quotes'>('feed');
 
   const fetchServices = async () => {
     try {
@@ -132,35 +128,7 @@ export default function DashboardProvider({ onLogout }: { onLogout: () => void }
       {/* Main Body */}
       <div className="pt-4 space-y-6">
 
-        {/* View Switcher: Feed vs Cotizaciones de Ventanas */}
-        <div className="flex p-1 bg-surface-container rounded-full w-full">
-          <button
-            onClick={() => setPanelView('feed')}
-            className={`flex-1 py-2.5 px-4 rounded-full text-xs font-bold transition-all text-center cursor-pointer flex items-center justify-center gap-1.5 ${
-              panelView === 'feed'
-                ? 'bg-primary text-on-primary shadow-sm'
-                : 'text-on-surface-variant hover:text-on-surface'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[16px]">dynamic_feed</span>
-            Feed de Oportunidades
-          </button>
-          <button
-            onClick={() => setPanelView('window-quotes')}
-            className={`flex-1 py-2.5 px-4 rounded-full text-xs font-bold transition-all text-center cursor-pointer flex items-center justify-center gap-1.5 ${
-              panelView === 'window-quotes'
-                ? 'bg-primary text-on-primary shadow-sm'
-                : 'text-on-surface-variant hover:text-on-surface'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[16px]">table_view</span>
-            Cotizaciones de Ventanas
-          </button>
-        </div>
-
-        {panelView === 'window-quotes' ? (
-          <WindowQuotesAdmin />
-        ) : (
+        {/* Las cotizaciones de ventanas contienen datos personales: solo el ADMIN las ve, desde su propia vista. */}
           <div className="space-y-6">
             
             {/* Gamification Level Card (Stitch: Bronze Level Pro) */}
@@ -341,7 +309,6 @@ export default function DashboardProvider({ onLogout }: { onLogout: () => void }
               )}
             </section>
           </div>
-        )}
       </div>
 
       {/* Floating BottomSheet Modal para Envío Exprés de Ofertas */}
@@ -448,23 +415,11 @@ export default function DashboardProvider({ onLogout }: { onLogout: () => void }
       <nav className="fixed bottom-0 left-0 right-0 z-50 bg-surface/95 backdrop-blur-xl border-t border-surface-container shadow-2xl max-w-4xl mx-auto pb-safe">
         <div className="flex justify-around items-center h-18 px-4">
           <button
-            onClick={() => setPanelView('feed')}
-            className={`flex flex-col items-center justify-center gap-1 w-16 h-14 transition-all cursor-pointer ${
-              panelView === 'feed' ? 'text-primary font-bold' : 'text-on-surface-variant hover:text-on-surface'
-            }`}
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            className="flex flex-col items-center justify-center gap-1 w-16 h-14 transition-all cursor-pointer text-primary font-bold"
           >
             <span className="material-symbols-outlined text-[24px]">dynamic_feed</span>
             <span className="text-[10px]">Oportunidades</span>
-          </button>
-
-          <button
-            onClick={() => setPanelView('window-quotes')}
-            className={`flex flex-col items-center justify-center gap-1 w-16 h-14 transition-all cursor-pointer ${
-              panelView === 'window-quotes' ? 'text-primary font-bold' : 'text-on-surface-variant hover:text-on-surface'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[24px]">table_view</span>
-            <span className="text-[10px]">Cotizaciones</span>
           </button>
 
           <button

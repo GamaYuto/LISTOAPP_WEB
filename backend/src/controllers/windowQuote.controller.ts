@@ -4,6 +4,7 @@ import ExcelJS from 'exceljs';
 import path from 'path';
 
 import { prisma } from '../lib/prisma';
+import { WindowQuoteStatus } from '../types/enums';
 
 export const createWindowQuote = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -100,8 +101,7 @@ export const updateWindowQuoteStatus = async (req: Request, res: Response): Prom
     const id = req.params.id as string;
     const { status } = req.body;
 
-    const validStatuses = ['PENDING', 'QUOTED', 'ACCEPTED', 'REJECTED'];
-    if (!validStatuses.includes(status)) {
+    if (!Object.values(WindowQuoteStatus).includes(status)) {
       res.status(400).json({ message: 'Invalid status' });
       return;
     }
