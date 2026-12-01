@@ -36,3 +36,6 @@ Thumbs.db
 backend/dev.db*
 backend/uploads/*
 !backend/uploads/.gitkeep
+
+# Documentos de identidad (KYC): nunca al repositorio
+backend/private_uploads/

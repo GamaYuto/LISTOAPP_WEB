@@ -26,7 +26,8 @@ Variables de `backend/.env`:
 |---|---|---|
 | `JWT_SECRET` | Sí | Clave larga y aleatoria. Genérala con `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` |
 | `DATABASE_URL` | Sí | `postgresql://USUARIO:CLAVE@localhost:5432/listoapp?schema=public` |
-| `FRONTEND_URL` | En producción | Orígenes permitidos por CORS, separados por comas. Vacía en desarrollo = cualquier origen (útil para probar desde el móvil en la red local). |
+| `FRONTEND_URL` | En producción | Orígenes permitidos por CORS, separados por comas. En desarrollo también se aceptan localhost y la red local (para probar desde el móvil). |
+| `API_URL` | Sí | URL pública del backend (enlaces a imágenes subidas). Local: `http://localhost:3000`; VPS: `https://tudominio.com` |
 | `PORT` | No | Por defecto 3000 |
 | `NODE_ENV` | En producción | `production` activa las comprobaciones de producción |
 
@@ -48,7 +49,12 @@ Si no se define `VITE_API_URL`, el frontend llama a `http://<host-actual>:3000/a
 | `npm run db:studio` | Abre un explorador visual de la base de datos |
 | `npm run create-admin -- <email> [password]` | Crea un ADMIN o promueve a ADMIN un usuario existente |
 
-El rol `ADMIN` no se puede obtener desde el registro: solo con `create-admin`. Solo el ADMIN puede ver, exportar y cambiar de estado las cotizaciones de ventanas.
+El rol `ADMIN` no se puede obtener desde el registro: solo con `create-admin`. Solo el ADMIN puede:
+- ver, exportar y cambiar de estado las cotizaciones de ventanas;
+- acreditar créditos a un técnico tras confirmar su pago (`POST /api/auth/credits/recharge` con `providerId` y `credits`);
+- revisar el documento de identidad de un técnico (`GET /api/auth/providers/:id/document`) y verificarlo (`PATCH /api/auth/verify-provider/:id`), lo que borra el documento del disco (RGPD).
+
+Los documentos de identidad se guardan en `backend/private_uploads/`, que **nunca** se sirve públicamente ni se sube a git.
 
 ---
 
@@ -76,19 +82,21 @@ PostgreSQL solo debe escuchar en `localhost` (es la configuración por defecto).
 ```bash
 git clone <repo> /var/www/listoapp && cd /var/www/listoapp/backend
 npm ci                      # incluye las devDependencies: hacen falta para compilar (prisma, typescript)
-nano .env                   # NODE_ENV=production, JWT_SECRET nuevo, DATABASE_URL, FRONTEND_URL=https://tudominio.com
+nano .env                   # NODE_ENV=production, JWT_SECRET nuevo, DATABASE_URL, API_URL y FRONTEND_URL=https://tudominio.com
 npm run build
 npm run db:deploy
 npm run create-admin -- admin@tudominio.com "contraseña-segura"
 pm2 start dist/server.js --name listoapp-api
 pm2 save && pm2 startup
 ```
-Las imágenes subidas se guardan en `backend/uploads/`. En un VPS ese disco es persistente, pero **inclúyelo en las copias de seguridad**.
+Las imágenes subidas se guardan en `backend/uploads/` y los documentos de identidad en `backend/private_uploads/`. En un VPS ese disco es persistente, pero **inclúyelos en las copias de seguridad** (cifradas: contienen datos personales).
 
 ### 2.4 Frontend
 ```bash
 cd /var/www/listoapp/frontend
-echo "VITE_API_URL=https://tudominio.com/api" > .env.production
+printf "VITE_API_URL=https://tudominio.com/api
+VITE_BUSINESS_WHATSAPP=34XXXXXXXXX
+" > .env.production
 npm ci && npm run build     # genera frontend/dist
 ```
 
@@ -128,6 +136,6 @@ cd ../frontend && npm ci && npm run build
 ### 2.8 Copias de seguridad
 ```bash
 pg_dump -U listoapp -h localhost listoapp > backup_$(date +%F).sql
-tar czf uploads_$(date +%F).tgz /var/www/listoapp/backend/uploads
+tar czf uploads_$(date +%F).tgz /var/www/listoapp/backend/uploads /var/www/listoapp/backend/private_uploads
 ```
 Prográmalas con `cron` y guárdalas fuera del VPS.

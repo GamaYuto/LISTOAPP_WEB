@@ -32,7 +32,7 @@ const main = async (): Promise<void> => {
   }
 
   const passwordHash = await bcrypt.hash(password, 10);
-  await prisma.user.create({ data: { email, passwordHash, role: Role.ADMIN } });
+  await prisma.user.create({ data: { email, passwordHash, role: Role.ADMIN, fullName: 'Administrador', firstName: 'Administrador' } });
   console.log(`Usuario ADMIN ${email} creado.`);
 };
 

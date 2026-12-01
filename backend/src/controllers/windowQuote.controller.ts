@@ -1,16 +1,16 @@
 import { Request, Response } from 'express';
 
 import ExcelJS from 'exceljs';
-import path from 'path';
 
 import { prisma } from '../lib/prisma';
+import { env } from '../config/env';
+import { publicUploadUrl } from '../middlewares/upload.middleware';
 import { WindowQuoteStatus } from '../types/enums';
 
 export const createWindowQuote = async (req: Request, res: Response): Promise<void> => {
   try {
     const { fullName, email, phone, serviceCategory, details, dimensions } = req.body;
-    const baseUrl = `${req.protocol}://${req.get('host')}`;
-    const imageUrl = req.file ? `${baseUrl}/uploads/${req.file.filename}` : null;
+    const imageUrl = req.file ? publicUploadUrl(env.API_URL, req.file.filename) : null;
 
     if (!fullName || !email || !phone || !serviceCategory || !details) {
       res.status(400).json({ message: 'Missing required fields' });
@@ -101,7 +101,7 @@ export const updateWindowQuoteStatus = async (req: Request, res: Response): Prom
     const id = req.params.id as string;
     const { status } = req.body;
 
-    if (!Object.values(WindowQuoteStatus).includes(status)) {
+    if (!(Object.values(WindowQuoteStatus) as string[]).includes(status)) {
       res.status(400).json({ message: 'Invalid status' });
       return;
     }

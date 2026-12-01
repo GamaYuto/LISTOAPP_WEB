@@ -13,6 +13,12 @@ enum Role {
   ADMIN
 }
 
+enum DocumentType {
+  DNI
+  NIE
+  PASSPORT
+}
+
 enum ServiceStatus {
   PENDING
   ACCEPTED
@@ -35,15 +41,44 @@ enum WindowQuoteStatus {
 }
 
 model User {
-  id               String           @id @default(uuid())
-  email            String           @unique
+  id               String               @id @default(uuid())
+  email            String               @unique
   passwordHash     String
   role             Role
-  createdAt        DateTime         @default(now())
-  updatedAt        DateTime         @updatedAt
-  clientRequests   ServiceRequest[] @relation("ClientRequests")
-  providerRequests ServiceRequest[] @relation("ProviderRequests")
-  offers           Offer[]          @relation("ProviderOffers")
+  firstName        String?
+  lastName         String?
+  fullName         String?
+  phone            String?
+  address          String?
+  documentType     DocumentType?
+  documentNumber   String?
+  /// Nombre del archivo en uploads/private (no se sirve públicamente; solo el ADMIN lo descarga).
+  documentImageUrl String?
+  isVerified       Boolean              @default(false)
+  avatarUrl        String?
+  availableCredits Int                  @default(0)
+  frozenCredits    Int                  @default(0)
+  rating           Float?               @default(5.0)
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  clientRequests   ServiceRequest[]     @relation("ClientRequests")
+  providerRequests ServiceRequest[]     @relation("ProviderRequests")
+  offers           Offer[]              @relation("ProviderOffers")
+  experiences      ProviderExperience[]
+}
+
+model ProviderExperience {
+  id              String   @id @default(uuid())
+  providerId      String
+  provider        User     @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  companyName     String
+  duration        String
+  period          String
+  description     String
+  testimonyPhotos String
+  createdAt       DateTime @default(now())
+
+  @@index([providerId])
 }
 
 model ServiceRequest {
@@ -57,12 +92,18 @@ model ServiceRequest {
   category       String
   priceSuggested Float
   status         ServiceStatus @default(PENDING)
+  startedAt      DateTime?
+  completedAt    DateTime?
+  cancelledAt    DateTime?
+  cancelledBy    Role?
+  cancelReason   String?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
   offers         Offer[]
 
   @@index([status, createdAt])
   @@index([clientId])
+  @@index([providerId])
 }
 
 model Offer {
@@ -77,7 +118,7 @@ model Offer {
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
 
-  // Un proveedor solo puede hacer una oferta por solicitud.
+  // Un técnico solo puede postular una vez por solicitud (y retener un solo crédito).
   @@unique([serviceRequestId, providerId])
 }
 
@@ -87,11 +128,28 @@ model WindowQuoteRequest {
   email           String
   phone           String
   serviceCategory String
-  details         String
+  details         String?
   dimensions      String?
   imageUrl        String?
   status          WindowQuoteStatus @default(PENDING)
   createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
 
   @@index([createdAt])
+}
+
+model ChatMessage {
+  id         String   @id @default(uuid())
+  senderId   String
+  receiverId String
+  content    String
+  createdAt  DateTime @default(now())
+}
+
+model PaymentTransaction {
+  id        String   @id @default(uuid())
+  userId    String
+  amount    Float
+  status    String   @default("PENDING")
+  createdAt DateTime @default(now())
 }

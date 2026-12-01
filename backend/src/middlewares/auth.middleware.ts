@@ -2,18 +2,13 @@ import { Request, Response, NextFunction } from 'express';
 import jwt, { JwtPayload } from 'jsonwebtoken';
 import { env } from '../config/env';
 import { Role } from '../types/enums';
-
-export interface AuthUser {
-  id: string;
-  email: string;
-  role: Role;
-}
+import { JwtUserPayload } from '../types/auth.types';
 
 export interface AuthRequest extends Request {
-  user?: AuthUser;
+  user?: JwtUserPayload;
 }
 
-const isAuthUser = (payload: string | JwtPayload | undefined): payload is JwtPayload & AuthUser =>
+const isJwtUser = (payload: string | JwtPayload | undefined): payload is JwtPayload & JwtUserPayload =>
   typeof payload === 'object' &&
   payload !== null &&
   typeof payload.id === 'string' &&
@@ -30,11 +25,18 @@ export const authenticateToken = (req: AuthRequest, res: Response, next: NextFun
   }
 
   jwt.verify(token, env.JWT_SECRET, (err, decoded) => {
-    if (err || !isAuthUser(decoded)) {
-      res.status(401).json({ message: 'Invalid or expired token' });
+    if (err || !isJwtUser(decoded)) {
+      res.status(401).json({ message: 'Sesión inválida o expirada. Inicia sesión de nuevo.' });
       return;
     }
-    req.user = { id: decoded.id, email: decoded.email, role: decoded.role };
+    req.user = {
+      id: decoded.id,
+      email: decoded.email,
+      role: decoded.role,
+      fullName: decoded.fullName ?? null,
+      firstName: decoded.firstName ?? null,
+      lastName: decoded.lastName ?? null,
+    };
     next();
   });
 };
