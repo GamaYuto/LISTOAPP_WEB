@@ -413,7 +413,7 @@ export const getMyJobs = async () => {
   return response.json();
 };
 
-export const updateServiceStatus = async (serviceId: string, status: string) => {
+export const updateServiceStatus = async (serviceId: string, status: string, reason?: string) => {
   const token = getAuthToken();
 
   const response = await fetch(`${API_URL}/services/${serviceId}/status`, {
@@ -422,7 +422,7 @@ export const updateServiceStatus = async (serviceId: string, status: string) => 
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${token}`,
     },
-    body: JSON.stringify({ status }),
+    body: JSON.stringify({ status, ...(reason ? { reason } : {}) }),
   });
 
   if (!response.ok) {

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { getMyRequests, acceptOffer, updateServiceStatus } from '../services/api.service';
+import CancelRequestButton from './CancelRequestButton';
 
 interface ProviderExperienceItem {
   id: string;
@@ -17,7 +18,8 @@ interface ProviderInfo {
   firstName?: string | null;
   lastName?: string | null;
   phone?: string | null;
-  email: string;
+  // El backend solo envía teléfono y email del técnico cuando su oferta fue aceptada.
+  email?: string | null;
   avatarUrl?: string | null;
   isVerified?: boolean;
   rating?: number;
@@ -41,9 +43,17 @@ interface ServiceRequestWithOffers {
   priceSuggested: number;
   status: string;
   createdAt: string;
+  cancelledBy?: 'CLIENT' | 'PROVIDER' | 'ADMIN' | null;
+  cancelReason?: string | null;
   provider?: ProviderInfo | null;
   offers?: OfferItem[];
 }
+
+const CANCELLED_BY_LABEL: Record<string, string> = {
+  CLIENT: 'ti',
+  PROVIDER: 'el técnico',
+  ADMIN: 'soporte',
+};
 
 export default function MyRequests({ refreshTrigger }: { refreshTrigger: number }) {
   const [requests, setRequests] = useState<ServiceRequestWithOffers[]>([]);
@@ -96,6 +106,16 @@ export default function MyRequests({ refreshTrigger }: { refreshTrigger: number 
       alert(errorObj.message || 'Error al actualizar el estado del servicio');
     } finally {
       setUpdatingServiceId(null);
+    }
+  };
+
+  const handleCancelRequest = async (serviceId: string, reason: string) => {
+    try {
+      await updateServiceStatus(serviceId, 'CANCELLED', reason);
+      await fetchMyRequests();
+    } catch (err) {
+      const errorObj = err as Error;
+      alert(errorObj.message || 'Error al cancelar la solicitud');
     }
   };
 
@@ -191,6 +211,8 @@ export default function MyRequests({ refreshTrigger }: { refreshTrigger: number 
             const isAccepted = req.status === 'ACCEPTED';
             const isInProgress = req.status === 'IN_PROGRESS';
             const isCompleted = req.status === 'COMPLETED';
+            const isCancelled = req.status === 'CANCELLED';
+            const canCancel = req.status === 'PENDING' || isAccepted;
             const acceptedOffer = req.offers?.find(o => o.status === 'ACCEPTED') || (req.provider ? { provider: req.provider, priceOffered: req.priceSuggested, comment: '', id: 'assigned', status: 'ACCEPTED' } : undefined);
 
             const activeTech = acceptedOffer?.provider || req.provider;
@@ -224,7 +246,12 @@ export default function MyRequests({ refreshTrigger }: { refreshTrigger: number 
 
                   {/* Status Badge */}
                   <div>
-                    {isCompleted ? (
+                    {isCancelled ? (
+                      <span className="px-3 py-1 rounded-full bg-red-50 text-red-700 text-[11px] font-bold flex items-center gap-1 border border-red-200">
+                        <span className="material-symbols-outlined text-[14px]">cancel</span>
+                        Cancelada
+                      </span>
+                    ) : isCompleted ? (
                       <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold flex items-center gap-1 border border-emerald-200">
                         <span className="material-symbols-outlined text-[14px]">check_circle</span>
                         Finalizado
@@ -351,6 +378,25 @@ export default function MyRequests({ refreshTrigger }: { refreshTrigger: number 
                       </button>
                     )}
                   </div>
+                )}
+
+                {isCancelled && (
+                  <p className="text-[11px] text-red-700 font-semibold bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                    Cancelada por {req.cancelledBy ? CANCELLED_BY_LABEL[req.cancelledBy] : '—'}
+                    {req.cancelReason ? `: "${req.cancelReason}"` : ''}
+                  </p>
+                )}
+
+                {canCancel && (
+                  <CancelRequestButton
+                    label="Cancelar solicitud"
+                    warning={
+                      isAccepted
+                        ? 'Ya hay un técnico asignado. ¿Seguro que quieres cancelar el servicio?'
+                        : 'Se rechazarán las propuestas recibidas. ¿Seguro que quieres cancelar?'
+                    }
+                    onConfirm={(reason) => handleCancelRequest(req.id, reason)}
+                  />
                 )}
 
                 {/* Sección de Ofertas Recibidas */}

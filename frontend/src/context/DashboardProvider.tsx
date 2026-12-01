@@ -6,11 +6,11 @@ import {
   updateServiceStatus,
   getMyOffers,
   getMyProfile,
-  rechargeCredits,
   addProviderExperience,
   updateProfileAvatar
 } from '../services/api.service';
 import type { UserProfile, ProviderExperience } from '../services/api.service';
+import CancelRequestButton from '../components/CancelRequestButton';
 
 interface ServiceRequestItem {
   id: string;
@@ -258,23 +258,31 @@ export default function DashboardProvider({ onLogout }: { onLogout: () => void }
     }
   };
 
-  // Recarga Rápida de Créditos (4 € / crédito)
-  const handleRechargeCredits = async (credits: number, amountEur: number) => {
-    setRechargingCredits(credits);
-    setMessage({ type: '', text: '' });
+  const handleCancelJob = async (serviceId: string, reason: string) => {
     try {
-      const res = await rechargeCredits(credits, amountEur);
-      setMessage({
-        type: 'success',
-        text: `¡Recarga completada! Has adquirido ${res.creditsAdded} créditos por ${res.amountPaidEur} €.`
-      });
-      await fetchProfile();
+      await updateServiceStatus(serviceId, 'CANCELLED', reason);
+      await fetchJobs();
+      setMessage({ type: 'success', text: 'Has cancelado el trabajo. El cliente ha sido liberado para buscar otro técnico.' });
     } catch (err) {
       const errorObj = err as Error;
-      setMessage({ type: 'error', text: errorObj.message || 'Error al recargar créditos.' });
-    } finally {
-      setRechargingCredits(null);
+      setMessage({ type: 'error', text: errorObj.message || 'Error al cancelar el trabajo' });
     }
+  };
+
+  // Recarga de Créditos (4 € / crédito).
+  // Mientras no haya pasarela de pago, la recarga se solicita a soporte por WhatsApp y un ADMIN
+  // acredita los créditos al confirmar el pago (POST /auth/credits/recharge, solo ADMIN).
+  const handleRechargeCredits = (credits: number, amountEur: number) => {
+    setRechargingCredits(credits);
+    const supportPhone = import.meta.env.VITE_BUSINESS_WHATSAPP || '34611236988';
+    const who = userProfile ? `${userProfile.fullName || ''} (${userProfile.email})`.trim() : 'un técnico de ListoApp';
+    const text = `Hola, soy ${who}. Quiero recargar ${credits} créditos por ${amountEur} €. ¿Cómo realizo el pago?`;
+    window.open(`https://wa.me/${supportPhone}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+    setMessage({
+      type: 'success',
+      text: `Te hemos abierto WhatsApp con soporte para recargar ${credits} créditos. Se acreditarán en cuanto confirmemos el pago.`
+    });
+    setRechargingCredits(null);
   };
 
   // Manejo de Fotos Testimonio de Experiencia
@@ -447,7 +455,7 @@ export default function DashboardProvider({ onLogout }: { onLogout: () => void }
             }`}
           >
             <span className="material-symbols-outlined text-[16px]">handshake</span>
-            Mis Trabajos ({jobs.filter(j => j.status !== 'COMPLETED').length})
+            Mis Trabajos ({jobs.filter(j => j.status === 'ACCEPTED' || j.status === 'IN_PROGRESS').length})
           </button>
 
           <button
@@ -551,6 +559,9 @@ export default function DashboardProvider({ onLogout }: { onLogout: () => void }
               <h4 className="text-sm font-black uppercase tracking-wider text-on-surface">
                 Comprar Paquetes de Créditos
               </h4>
+              <p className="text-xs text-slate-500">
+                Elige un paquete y te pondremos en contacto con soporte por WhatsApp para el pago. Los créditos se suman a tu saldo en cuanto lo confirmamos.
+              </p>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {/* Paquete Básico */}
@@ -570,7 +581,7 @@ export default function DashboardProvider({ onLogout }: { onLogout: () => void }
                     className="w-full mt-4 py-3 rounded-2xl bg-secondary text-white font-bold text-xs shadow-md hover:bg-blue-700 active:scale-95 transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
                   >
                     <span className="material-symbols-outlined text-[16px]">add_shopping_cart</span>
-                    <span>{rechargingCredits === 3 ? 'Procesando...' : 'Recargar 12 €'}</span>
+                    <span>{rechargingCredits === 3 ? 'Abriendo WhatsApp...' : 'Solicitar 12 €'}</span>
                   </button>
                 </div>
 
@@ -594,7 +605,7 @@ export default function DashboardProvider({ onLogout }: { onLogout: () => void }
                     className="w-full mt-4 py-3 rounded-2xl bg-[#88C1E0] hover:bg-[#72b2d4] text-slate-900 font-extrabold text-xs shadow-md active:scale-95 transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
                   >
                     <span className="material-symbols-outlined text-[16px]">add_shopping_cart</span>
-                    <span>{rechargingCredits === 5 ? 'Procesando...' : 'Recargar 20 €'}</span>
+                    <span>{rechargingCredits === 5 ? 'Abriendo WhatsApp...' : 'Solicitar 20 €'}</span>
                   </button>
                 </div>
 
@@ -615,7 +626,7 @@ export default function DashboardProvider({ onLogout }: { onLogout: () => void }
                     className="w-full mt-4 py-3 rounded-2xl bg-secondary text-white font-bold text-xs shadow-md hover:bg-blue-700 active:scale-95 transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
                   >
                     <span className="material-symbols-outlined text-[16px]">add_shopping_cart</span>
-                    <span>{rechargingCredits === 10 ? 'Procesando...' : 'Recargar 40 €'}</span>
+                    <span>{rechargingCredits === 10 ? 'Abriendo WhatsApp...' : 'Solicitar 40 €'}</span>
                   </button>
                 </div>
               </div>
@@ -926,6 +937,7 @@ export default function DashboardProvider({ onLogout }: { onLogout: () => void }
                   const clientName = job.client?.fullName || clientEmail.split('@')[0];
                   const isInProgress = job.status === 'IN_PROGRESS';
                   const isCompleted = job.status === 'COMPLETED';
+                  const isCancelled = job.status === 'CANCELLED';
 
                   return (
                     <div
@@ -946,7 +958,11 @@ export default function DashboardProvider({ onLogout }: { onLogout: () => void }
                         </div>
 
                         <div>
-                          {isCompleted ? (
+                          {isCancelled ? (
+                            <span className="px-3 py-1 rounded-full bg-red-50 text-red-700 text-[11px] font-bold border border-red-200">
+                              ✕ Cancelado
+                            </span>
+                          ) : isCompleted ? (
                             <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold border border-emerald-200">
                               ✓ Completado
                             </span>
@@ -990,7 +1006,7 @@ export default function DashboardProvider({ onLogout }: { onLogout: () => void }
                       </div>
 
                       {/* Botones de Cambio de Estado para el Proveedor */}
-                      {!isCompleted && (
+                      {!isCompleted && !isCancelled && (
                         <div className="flex gap-2 pt-1">
                           {!isInProgress ? (
                             <button
@@ -1012,6 +1028,15 @@ export default function DashboardProvider({ onLogout }: { onLogout: () => void }
                             </button>
                           )}
                         </div>
+                      )}
+
+                      {/* El técnico puede desistir antes de empezar (no recupera el crédito). */}
+                      {job.status === 'ACCEPTED' && (
+                        <CancelRequestButton
+                          label="No puedo realizarlo"
+                          warning="El trabajo se cancelará y no recuperarás el crédito usado. ¿Seguro?"
+                          onConfirm={(reason) => handleCancelJob(job.id, reason)}
+                        />
                       )}
                     </div>
                   );

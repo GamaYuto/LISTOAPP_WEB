@@ -97,8 +97,8 @@ export default function Register({ setView }: RegisterProps) {
       return;
     }
 
-    if (!password || password.length < 6) {
-      setError('La contraseña debe tener un mínimo de 6 caracteres.');
+    if (!password || password.length < 8) {
+      setError('La contraseña debe tener un mínimo de 8 caracteres.');
       return;
     }
 
@@ -329,8 +329,8 @@ export default function Register({ setView }: RegisterProps) {
               <input
                 type="password"
                 required
-                minLength={6}
-                placeholder="Mínimo 6 caracteres"
+                minLength={8}
+                placeholder="Mínimo 8 caracteres"
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-2 focus:ring-secondary focus:border-secondary outline-none transition-all text-sm text-slate-800 font-medium"
